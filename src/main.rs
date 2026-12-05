@@ -1,16 +1,15 @@
 use axum::{
-    Router,
     extract::{
-        State,
         ws::{Message, WebSocket, WebSocketUpgrade},
+        State,
     },
     response::{Html, IntoResponse},
     routing::get,
+    Router,
 };
 use serde::{Deserialize, Serialize};
 use std::{
     collections::HashMap,
-    eprintln,
     net::UdpSocket,
     sync::{Arc, Mutex},
 };
@@ -20,9 +19,13 @@ use tokio::sync::broadcast;
 #[serde(tag = "type")]
 enum ClientMsg {
     Join { name: String },
-    SetMode { mode: String }, // "QUIZ" | "CHARADES"
+    SetMode { mode: String }, // "QUIZ" | "CHARADES" | "DRAW" | "IMPOSTOR" | "WAVELENGTH" | "EMOJI"
     SubmitAnswer { name: String, choice: usize },
+    SubmitSlider { name: String, value: i32 },
+    SubmitEmojiStory { name: String, story: String },
     ClearAnswer { name: String },
+    DrawStroke { x0: f32, y0: f32, x1: f32, y1: f32, color: String, size: f32 },
+    ClearCanvas,
     NextQuestion,
     PrevQuestion,
     ForceReveal,
@@ -36,7 +39,10 @@ struct Player {
     score: u32,
     streak: u32,
     last_choice: Option<usize>,
+    last_slider: Option<i32>,
+    last_story: Option<String>,
     last_correct: Option<bool>,
+    last_points_earned: u32,
 }
 
 #[derive(Clone, Serialize, Debug)]
@@ -58,14 +64,56 @@ struct CharadePrompt {
 }
 
 #[derive(Clone, Serialize, Debug)]
+struct DrawPrompt {
+    category: String,
+    secret_word: String,
+    options: Vec<String>,
+    correct_index: usize,
+}
+
+#[derive(Clone, Serialize, Debug)]
+struct ImpostorRound {
+    category: String,
+    secret_word: String,
+    hint: String,
+}
+
+#[derive(Clone, Serialize, Debug)]
+struct WavelengthRound {
+    category: String,
+    left_label: String,
+    right_label: String,
+    target: i32, // 10..=90
+}
+
+#[derive(Clone, Serialize, Debug)]
+struct EmojiPrompt {
+    category: String,
+    prompt: String,
+}
+
+#[derive(Clone, Serialize, Debug)]
+struct EmojiSubmission {
+    author: String,
+    story: String,
+    votes: u32,
+}
+
+#[derive(Clone, Serialize, Debug)]
 struct GameState {
-    mode: String,  // "QUIZ" | "CHARADES"
-    phase: String, // "LOBBY" | "PLAYING" | "REVEAL" | "SCOREBOARD"
+    mode: String,
+    phase: String, // "LOBBY" | "PLAYING" | "VOTING" | "REVEAL" | "SCOREBOARD"
     players: HashMap<String, Player>,
     player_order: Vec<String>,
+    active_player: Option<String>, // Actor, Artist, Clue Giver, or Impostor
+    impostor_clue_index: usize,
     current_question: Option<Question>,
     current_charade: Option<CharadePrompt>,
-    actor_name: Option<String>,
+    current_draw: Option<DrawPrompt>,
+    current_impostor: Option<ImpostorRound>,
+    current_wavelength: Option<WavelengthRound>,
+    current_emoji_prompt: Option<EmojiPrompt>,
+    emoji_submissions: Vec<EmojiSubmission>,
     question_index: usize,
     total_questions: usize,
 }
@@ -75,6 +123,10 @@ struct AppState {
     tx: broadcast::Sender<String>,
     questions: Vec<Question>,
     charades: Vec<CharadePrompt>,
+    draws: Vec<DrawPrompt>,
+    impostors: Vec<ImpostorRound>,
+    wavelengths: Vec<WavelengthRound>,
+    emojis: Vec<EmojiPrompt>,
 }
 
 fn get_local_ip() -> String {
@@ -89,7 +141,6 @@ fn get_local_ip() -> String {
 
 fn build_family_questions() -> Vec<Question> {
     vec![
-        // --- ✝️ BIBLE HEROES & STORIES (9 Questions) ---
         Question {
             category: "✝️ Bible Heroes".into(),
             prompt: "Who built a giant boat (ark) to save his family and two of every animal?".into(),
@@ -153,8 +204,6 @@ fn build_family_questions() -> Vec<Question> {
             correct_index: 0,
             fun_fact: "Jesus looked up, called Zacchaeus by name, and went to his house for dinner!".into(),
         },
-
-        // --- 🇰🇪 KENYAN WILDLIFE, GEOGRAPHY & HISTORY (9 Questions) ---
         Question {
             category: "🇰🇪 Kenyan Pride".into(),
             prompt: "What are the 4 colors on the Kenyan flag?".into(),
@@ -218,8 +267,6 @@ fn build_family_questions() -> Vec<Question> {
             correct_index: 2,
             fun_fact: "Mombasa is an island city connected to the mainland by bridges, ferries, and the SGR train!".into(),
         },
-
-        // --- 👨‍👩‍👧‍👦 FAMILY FAVORITES & KID RIDDLES (7 Questions) ---
         Question {
             category: "👨‍👩‍👧‍👦 Family Favorites".into(),
             prompt: "Which yummy Kenyan snack is triangle-shaped and filled with meat or ndengu?".into(),
@@ -333,11 +380,203 @@ fn build_charade_prompts() -> Vec<CharadePrompt> {
     ]
 }
 
+fn build_draw_prompts() -> Vec<DrawPrompt> {
+    vec![
+        DrawPrompt {
+            category: "✝️ Bible Sketch".into(),
+            secret_word: "🚢 Noah's Ark & Rainbow".into(),
+            options: vec!["🚢 Noah's Ark & Rainbow".into(), "🏰 Walls of Jericho".into(), "🐟 Five Loaves & Two Fish".into(), "⭐ Star of Bethlehem".into()],
+            correct_index: 0,
+        },
+        DrawPrompt {
+            category: "🦁 Safari Sketch".into(),
+            secret_word: "🦒 A Tall Giraffe".into(),
+            options: vec!["🐘 An Elephant".into(), "🦒 A Tall Giraffe".into(), "🦓 A Zebra".into(), "🐊 A Crocodile".into()],
+            correct_index: 1,
+        },
+        DrawPrompt {
+            category: "🇰🇪 Kenyan Sketch".into(),
+            secret_word: "🏔️ Mount Kenya".into(),
+            options: vec!["🏖️ Mombasa Beach".into(), "🚌 A Matatu".into(), "🏔️ Mount Kenya".into(), "🌳 Acacia Tree".into()],
+            correct_index: 2,
+        },
+        DrawPrompt {
+            category: "🍩 Yummy Food".into(),
+            secret_word: "🍕 A Slice of Pizza".into(),
+            options: vec!["🍦 Ice Cream Cone".into(), "🎂 Birthday Cake".into(), "🍌 A Banana".into(), "🍕 A Slice of Pizza".into()],
+            correct_index: 3,
+        },
+        DrawPrompt {
+            category: "✝️ Bible Sketch".into(),
+            secret_word: "🐋 Jonah's Big Fish".into(),
+            options: vec!["🐋 Jonah's Big Fish".into(), "🦁 Daniel's Lion".into(), "🐑 Lost Sheep".into(), "🕊️ Noah's Dove".into()],
+            correct_index: 0,
+        },
+        DrawPrompt {
+            category: "🚀 Fun Things".into(),
+            secret_word: "🚀 A Space Rocket".into(),
+            options: vec!["🚲 A Bicycle".into(), "🚀 A Space Rocket".into(), "⛵ A Sailboat".into(), "🚁 A Helicopter".into()],
+            correct_index: 1,
+        },
+        DrawPrompt {
+            category: "🦁 Safari Sketch".into(),
+            secret_word: "🐘 An Elephant".into(),
+            options: vec!["🦛 A Hippo".into(), "🦏 A Rhino".into(), "🐘 An Elephant".into(), "🦩 A Flamingo".into()],
+            correct_index: 2,
+        },
+        DrawPrompt {
+            category: "🏠 Home & Family".into(),
+            secret_word: "🎂 A Birthday Cake".into(),
+            options: vec!["🎂 A Birthday Cake".into(), "⏰ An Alarm Clock".into(), "🎁 A Gift Box".into(), "🏠 Our House".into()],
+            correct_index: 0,
+        },
+    ]
+}
+
+fn build_impostor_rounds() -> Vec<ImpostorRound> {
+    vec![
+        ImpostorRound {
+            category: "🦁 Safari Animals".into(),
+            secret_word: "🐘 Elephant".into(),
+            hint: "Think about its size, color, nose, or where it lives!".into(),
+        },
+        ImpostorRound {
+            category: "✝️ Bible Stories".into(),
+            secret_word: "🚢 Noah's Ark".into(),
+            hint: "Think about water, animals, wood, or what appeared in the sky!".into(),
+        },
+        ImpostorRound {
+            category: "🍩 Yummy Kenyan Food".into(),
+            secret_word: "🥞 Chapati".into(),
+            hint: "Think about its shape, how it's cooked, or what you eat it with!".into(),
+        },
+        ImpostorRound {
+            category: "🇰🇪 Places in Kenya".into(),
+            secret_word: "🏖️ Mombasa Beach".into(),
+            hint: "Think about the weather, water, sand, or how you travel there!".into(),
+        },
+        ImpostorRound {
+            category: "🦁 Safari Animals".into(),
+            secret_word: "🦒 Giraffe".into(),
+            hint: "Think about its height, spots, or what it eats!".into(),
+        },
+        ImpostorRound {
+            category: "✝️ Bible Heroes".into(),
+            secret_word: "🦁 Daniel & the Lions".into(),
+            hint: "Think about prayer, bravery, or the animals in the cave!".into(),
+        },
+        ImpostorRound {
+            category: "🏠 Around the House".into(),
+            secret_word: "🛏️ Bed / Pillow".into(),
+            hint: "Think about bedtime, softness, or dreams!".into(),
+        },
+        ImpostorRound {
+            category: "🍎 Sweet Treats".into(),
+            secret_word: "🍦 Ice Cream".into(),
+            hint: "Think about temperature, flavors, or cones!".into(),
+        },
+    ]
+}
+
+fn build_wavelength_rounds() -> Vec<WavelengthRound> {
+    vec![
+        WavelengthRound {
+            category: "🌡️ Temperature".into(),
+            left_label: "🥶 Freezing Cold".into(),
+            right_label: "🔥 Super Hot".into(),
+            target: 78,
+        },
+        WavelengthRound {
+            category: "📏 Size Check".into(),
+            left_label: "🐜 Tiny Ant".into(),
+            right_label: "🦕 Giant Dinosaur".into(),
+            target: 32,
+        },
+        WavelengthRound {
+            category: "🐆 Speed Meter".into(),
+            left_label: "🐢 Slow Snail".into(),
+            right_label: "🚀 Super Fast Rocket".into(),
+            target: 65,
+        },
+        WavelengthRound {
+            category: "😋 Yummy Scale".into(),
+            left_label: "🥦 Plain Broccoli".into(),
+            right_label: "🎂 Birthday Cake".into(),
+            target: 85,
+        },
+        WavelengthRound {
+            category: "🔊 Volume Level".into(),
+            left_label: "🤫 Quiet Whisper".into(),
+            right_label: "🦁 Loud Lion Roar".into(),
+            target: 20,
+        },
+        WavelengthRound {
+            category: "🪶 Weight Check".into(),
+            left_label: "🪶 Light Feather".into(),
+            right_label: "🐘 Heavy Elephant".into(),
+            target: 50,
+        },
+        WavelengthRound {
+            category: "⏰ Time of Day".into(),
+            left_label: "🌅 Early Morning".into(),
+            right_label: "🌙 Late Bedtime".into(),
+            target: 42,
+        },
+        WavelengthRound {
+            category: "🦁 Scary vs Cute".into(),
+            left_label: "🐰 Fluffy Bunny".into(),
+            right_label: "🐊 Big Crocodile".into(),
+            target: 72,
+        },
+    ]
+}
+
+fn build_emoji_prompts() -> Vec<EmojiPrompt> {
+    vec![
+        EmojiPrompt {
+            category: "😂 Silly Dinner".into(),
+            prompt: "What did Anna secretly feed the dog under the dinner table?".into(),
+        },
+        EmojiPrompt {
+            category: "🦁 Safari Surprise".into(),
+            prompt: "What happened when a giraffe poked its head through our living room window?".into(),
+        },
+        EmojiPrompt {
+            category: "✝️ Bible Adventure".into(),
+            prompt: "What was the funniest animal pair boarding Noah's Ark?".into(),
+        },
+        EmojiPrompt {
+            category: "🚗 Family Roadtrip".into(),
+            prompt: "What is Dad's secret superpower when stuck in Nairobi traffic?".into(),
+        },
+        EmojiPrompt {
+            category: "🍳 Kitchen Chaos".into(),
+            prompt: "What happens when Joshua and Anna try to cook breakfast for Mom?".into(),
+        },
+        EmojiPrompt {
+            category: "🌙 Bedtime Excuse".into(),
+            prompt: "What is Joshua's #1 excuse for staying awake past bedtime?".into(),
+        },
+        EmojiPrompt {
+            category: "🏖️ Holiday Dream".into(),
+            prompt: "Describe the Wanjira family's dream weekend in 3 emojis!".into(),
+        },
+        EmojiPrompt {
+            category: "🎁 Mystery Box".into(),
+            prompt: "What is inside the giant mystery gift box in the living room?".into(),
+        },
+    ]
+}
+
 #[tokio::main]
 async fn main() {
-    let (tx, _rx) = broadcast::channel(100);
+    let (tx, _rx) = broadcast::channel(256);
     let questions = build_family_questions();
     let charades = build_charade_prompts();
+    let draws = build_draw_prompts();
+    let impostors = build_impostor_rounds();
+    let wavelengths = build_wavelength_rounds();
+    let emojis = build_emoji_prompts();
     let total_questions = questions.len();
 
     let app_state = Arc::new(AppState {
@@ -346,15 +585,25 @@ async fn main() {
             phase: "LOBBY".into(),
             players: HashMap::new(),
             player_order: Vec::new(),
+            active_player: None,
+            impostor_clue_index: 0,
             current_question: None,
             current_charade: None,
-            actor_name: None,
+            current_draw: None,
+            current_impostor: None,
+            current_wavelength: None,
+            current_emoji_prompt: None,
+            emoji_submissions: Vec::new(),
             question_index: 0,
             total_questions,
         }),
         tx,
         questions,
         charades,
+        draws,
+        impostors,
+        wavelengths,
+        emojis,
     });
 
     let app = Router::new()
@@ -367,9 +616,9 @@ async fn main() {
         .await
         .unwrap();
     let ip = get_local_ip();
-    let join_url = format!("https://{ip}:{port}");
+    let join_url = format!("http://{ip}:{port}");
 
-    println!("🎉 Wanjira Family Party is LIVE!");
+    println!("🎉 Wanjira Family Party (6-in-1 Arcade) is LIVE!");
     println!("📺 Host TV URL:    http://localhost:{port}");
     println!("📱 Phone Join URL: {join_url}\n");
 
@@ -388,29 +637,70 @@ async fn ws_handler(ws: WebSocketUpgrade, State(state): State<Arc<AppState>>) ->
     ws.on_upgrade(|socket| handle_socket(socket, state))
 }
 
+fn mode_len(state: &AppState, mode: &str) -> usize {
+    match mode {
+        "CHARADES" => state.charades.len(),
+        "DRAW" => state.draws.len(),
+        "IMPOSTOR" => state.impostors.len(),
+        "WAVELENGTH" => state.wavelengths.len(),
+        "EMOJI" => state.emojis.len(),
+        _ => state.questions.len(),
+    }
+}
+
 fn load_round(game: &mut GameState, state: &AppState, idx: usize) {
     game.question_index = idx;
     game.phase = "PLAYING".into();
+    game.current_question = None;
+    game.current_charade = None;
+    game.current_draw = None;
+    game.current_impostor = None;
+    game.current_wavelength = None;
+    game.current_emoji_prompt = None;
+    game.emoji_submissions.clear();
+
     for p in game.players.values_mut() {
         p.last_choice = None;
+        p.last_slider = None;
+        p.last_story = None;
         p.last_correct = None;
+        p.last_points_earned = 0;
     }
 
-    if game.mode == "CHARADES" {
-        game.total_questions = state.charades.len();
-        game.current_question = None;
-        game.current_charade = Some(state.charades[idx].clone());
-        if !game.player_order.is_empty() {
-            let actor_idx = idx % game.player_order.len();
-            game.actor_name = Some(game.player_order[actor_idx].clone());
-        } else {
-            game.actor_name = None;
-        }
+    game.total_questions = mode_len(state, &game.mode);
+    let rotating_player = if !game.player_order.is_empty() {
+        // Offset prime step in IMPOSTOR so it's less predictable
+        let step = if game.mode == "IMPOSTOR" { idx * 3 + 1 } else { idx };
+        Some(game.player_order[step % game.player_order.len()].clone())
     } else {
-        game.total_questions = state.questions.len();
-        game.current_charade = None;
-        game.actor_name = None;
-        game.current_question = Some(state.questions[idx].clone());
+        None
+    };
+
+    match game.mode.as_str() {
+        "CHARADES" => {
+            game.active_player = rotating_player;
+            game.current_charade = Some(state.charades[idx].clone());
+        }
+        "DRAW" => {
+            game.active_player = rotating_player;
+            game.current_draw = Some(state.draws[idx].clone());
+        }
+        "IMPOSTOR" => {
+            game.active_player = rotating_player;
+            game.current_impostor = Some(state.impostors[idx].clone());
+        }
+        "WAVELENGTH" => {
+            game.active_player = rotating_player;
+            game.current_wavelength = Some(state.wavelengths[idx].clone());
+        }
+        "EMOJI" => {
+            game.active_player = None;
+            game.current_emoji_prompt = Some(state.emojis[idx].clone());
+        }
+        _ => {
+            game.active_player = None;
+            game.current_question = Some(state.questions[idx].clone());
+        }
     }
 }
 
@@ -419,68 +709,151 @@ fn score_round(game: &mut GameState) {
         return;
     }
 
-    if game.mode == "CHARADES" {
-        let correct_idx = game
-            .current_charade
-            .as_ref()
-            .map(|c| c.correct_index)
-            .unwrap_or(99);
-        let actor = game.actor_name.clone().unwrap_or_default();
-        let mut correct_guessers = 0u32;
-
-        for p in game.players.values_mut() {
-            if p.name == actor {
-                continue;
-            }
-            if let Some(choice) = p.last_choice {
-                if choice == correct_idx {
+    match game.mode.as_str() {
+        "QUIZ" => {
+            let correct_idx = game.current_question.as_ref().map(|q| q.correct_index).unwrap_or(99);
+            for p in game.players.values_mut() {
+                if p.last_choice == Some(correct_idx) {
                     p.streak += 1;
-                    let bonus = if p.streak >= 2 { 25 } else { 0 };
-                    p.score += 100 + bonus;
-                    p.last_correct = Some(true);
-                    correct_guessers += 1;
-                } else {
-                    p.streak = 0;
-                    p.last_correct = Some(false);
-                }
-            } else {
-                p.streak = 0;
-                p.last_correct = Some(false);
-            }
-        }
-
-        // Reward the Actor +50 pts for each family member who guessed right!
-        if let Some(actor_player) = game.players.get_mut(&actor) {
-            if correct_guessers > 0 {
-                actor_player.score += correct_guessers * 50;
-                actor_player.last_correct = Some(true);
-            } else {
-                actor_player.last_correct = Some(false);
-            }
-        }
-    } else {
-        let correct_idx = game
-            .current_question
-            .as_ref()
-            .map(|q| q.correct_index)
-            .unwrap_or(99);
-
-        for p in game.players.values_mut() {
-            if let Some(choice) = p.last_choice {
-                if choice == correct_idx {
-                    p.streak += 1;
-                    let bonus = if p.streak >= 2 { 25 } else { 0 };
-                    p.score += 100 + bonus;
+                    let pts = if p.streak >= 2 { 125 } else { 100 };
+                    p.score += pts;
+                    p.last_points_earned = pts;
                     p.last_correct = Some(true);
                 } else {
                     p.streak = 0;
                     p.last_correct = Some(false);
                 }
-            } else {
-                p.streak = 0;
-                p.last_correct = Some(false);
             }
         }
+        "CHARADES" | "DRAW" => {
+            let correct_idx = if game.mode == "CHARADES" {
+                game.current_charade.as_ref().map(|c| c.correct_index).unwrap_or(99)
+            } else {
+                game.current_draw.as_ref().map(|d| d.correct_index).unwrap_or(99)
+            };
+            let actor = game.active_player.clone().unwrap_or_default();
+            let mut right_count = 0u32;
+
+            for p in game.players.values_mut() {
+                if p.name == actor {
+                    continue;
+                }
+                if p.last_choice == Some(correct_idx) {
+                    p.streak += 1;
+                    let pts = if p.streak >= 2 { 125 } else { 100 };
+                    p.score += pts;
+                    p.last_points_earned = pts;
+                    p.last_correct = Some(true);
+                    right_count += 1;
+                } else {
+                    p.streak = 0;
+                    p.last_correct = Some(false);
+                }
+            }
+            if let Some(lead) = game.players.get_mut(&actor) {
+                if right_count > 0 {
+                    let pts = right_count * 50;
+                    lead.score += pts;
+                    lead.last_points_earned = pts;
+                    lead.last_correct = Some(true);
+                } else {
+                    lead.last_correct = Some(false);
+                }
+            }
+        }
+        "IMPOSTOR" => {
+            let impostor = game.active_player.clone().unwrap_or_default();
+            let impostor_idx = game.player_order.iter().position(|n| n == &impostor).unwrap_or(99);
+            let mut caught_count = 0u32;
+
+            for p in game.players.values_mut() {
+                if p.name == impostor {
+                    continue;
+                }
+                if p.last_choice == Some(impostor_idx) {
+                    p.streak += 1;
+                    p.score += 100;
+                    p.last_points_earned = 100;
+                    p.last_correct = Some(true);
+                    caught_count += 1;
+                } else {
+                    p.streak = 0;
+                    p.last_correct = Some(false);
+                }
+            }
+            if let Some(imp) = game.players.get_mut(&impostor) {
+                if caught_count == 0 {
+                    imp.score += 150;
+                    imp.last_points_earned = 150;
+                    imp.last_correct = Some(true);
+                } else {
+                    imp.last_correct = Some(false);
+                }
+            }
+        }
+        "WAVELENGTH" => {
+            let target = game.current_wavelength.as_ref().map(|w| w.target).unwrap_or(50);
+            let clue_giver = game.active_player.clone().unwrap_or_default();
+            let mut close_guessers = 0u32;
+
+            for p in game.players.values_mut() {
+                if p.name == clue_giver {
+                    continue;
+                }
+                if let Some(val) = p.last_slider {
+                    let diff = (val - target).abs();
+                    let pts = if diff <= 6 {
+                        150 // Bullseye!
+                    } else if diff <= 15 {
+                        100 // Very close!
+                    } else if diff <= 25 {
+                        50  // Close!
+                    } else {
+                        0
+                    };
+                    if pts > 0 {
+                        p.score += pts;
+                        p.last_points_earned = pts;
+                        p.last_correct = Some(true);
+                        if pts >= 100 {
+                            close_guessers += 1;
+                        }
+                    } else {
+                        p.last_correct = Some(false);
+                    }
+                }
+            }
+            if let Some(cg) = game.players.get_mut(&clue_giver) {
+                if close_guessers > 0 {
+                    let pts = close_guessers * 50;
+                    cg.score += pts;
+                    cg.last_points_earned = pts;
+                    cg.last_correct = Some(true);
+                } else {
+                    cg.last_correct = Some(false);
+                }
+            }
+        }
+        "EMOJI" => {
+            for p in game.players.values_mut() {
+                if let Some(vote_idx) = p.last_choice {
+                    if let Some(sub) = game.emoji_submissions.get_mut(vote_idx) {
+                        sub.votes += 1;
+                    }
+                }
+            }
+            for sub in &game.emoji_submissions {
+                if sub.votes > 0 {
+                    if let Some(author) = game.players.get_mut(&sub.author) {
+                        let pts = sub.votes * 100;
+                        author.score += pts;
+                        author.last_points_earned = pts;
+                        author.last_correct = Some(true);
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 
     game.phase = "REVEAL".into();
@@ -504,6 +877,12 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
             }
             Some(Ok(Message::Text(text))) = socket.recv() => {
                 if let Ok(action) = serde_json::from_str::<ClientMsg>(&text) {
+                    // Fast-path live drawing strokes directly to all screens without locking GameState
+                    if matches!(action, ClientMsg::DrawStroke { .. } | ClientMsg::ClearCanvas) {
+                        let _ = state.tx.send(text);
+                        continue;
+                    }
+
                     let snapshot = {
                         let mut game = state.game.lock().unwrap();
                         match action {
@@ -515,57 +894,90 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                                         score: 0,
                                         streak: 0,
                                         last_choice: None,
+                                        last_slider: None,
+                                        last_story: None,
                                         last_correct: None,
+                                        last_points_earned: 0,
                                     });
                                 }
                             }
                             ClientMsg::SetMode { mode } => {
                                 game.mode = mode;
                                 game.question_index = 0;
-                                game.total_questions = if game.mode == "CHARADES" {
-                                    state.charades.len()
-                                } else {
-                                    state.questions.len()
-                                };
+                                game.total_questions = mode_len(&state, &game.mode);
                                 if game.phase != "LOBBY" && game.total_questions > 0 {
                                     load_round(&mut game, &state, 0);
                                 }
                             }
                             ClientMsg::SubmitAnswer { name, choice } => {
-                                if game.phase == "PLAYING" {
-                                    let is_actor = game.mode == "CHARADES"
-                                        && game.actor_name.as_deref() == Some(name.as_str());
-                                    if !is_actor {
-                                        if let Some(player) = game.players.get_mut(&name) {
-                                            player.last_choice = Some(choice);
+                                if game.phase == "PLAYING" || game.phase == "VOTING" {
+                                    let is_lead = matches!(game.mode.as_str(), "CHARADES" | "DRAW" | "IMPOSTOR" | "WAVELENGTH")
+                                        && game.active_player.as_deref() == Some(name.as_str());
+                                    if !is_lead {
+                                        if let Some(p) = game.players.get_mut(&name) {
+                                            p.last_choice = Some(choice);
                                         }
                                     }
-
-                                    // Auto-reveal once all guessing players have locked in
-                                    let all_guessers_done = game.players.values().all(|p| {
-                                        let p_is_actor = game.mode == "CHARADES"
-                                            && game.actor_name.as_deref() == Some(p.name.as_str());
-                                        p_is_actor || p.last_choice.is_some()
+                                    let all_done = !game.players.is_empty() && game.players.values().all(|p| {
+                                        let p_is_lead = matches!(game.mode.as_str(), "CHARADES" | "DRAW" | "IMPOSTOR" | "WAVELENGTH")
+                                            && game.active_player.as_deref() == Some(p.name.as_str());
+                                        p_is_lead || p.last_choice.is_some()
                                     });
-
-                                    if !game.players.is_empty() && all_guessers_done {
+                                    if all_done {
                                         score_round(&mut game);
                                     }
                                 }
                             }
+                            ClientMsg::SubmitSlider { name, value } => {
+                                if game.phase == "PLAYING" && game.mode == "WAVELENGTH" {
+                                    let is_lead = game.active_player.as_deref() == Some(name.as_str());
+                                    if !is_lead {
+                                        if let Some(p) = game.players.get_mut(&name) {
+                                            p.last_slider = Some(value.clamp(0, 100));
+                                        }
+                                    }
+                                    let all_done = !game.players.is_empty() && game.players.values().all(|p| {
+                                        game.active_player.as_deref() == Some(p.name.as_str()) || p.last_slider.is_some()
+                                    });
+                                    if all_done {
+                                        score_round(&mut game);
+                                    }
+                                }
+                            }
+                            ClientMsg::SubmitEmojiStory { name, story } => {
+                                if game.phase == "PLAYING" && game.mode == "EMOJI" {
+                                    if let Some(p) = game.players.get_mut(&name) {
+                                        p.last_story = Some(story.clone());
+                                    }
+                                    game.emoji_submissions.retain(|s| s.author != name);
+                                    game.emoji_submissions.push(EmojiSubmission {
+                                        author: name,
+                                        story,
+                                        votes: 0,
+                                    });
+                                    if !game.players.is_empty() && game.players.values().all(|p| p.last_story.is_some()) {
+                                        // Move to VOTING phase and reset last_choice for voting
+                                        for p in game.players.values_mut() {
+                                            p.last_choice = None;
+                                        }
+                                        game.phase = "VOTING".into();
+                                    }
+                                }
+                            }
                             ClientMsg::ClearAnswer { name } => {
-                                if game.phase == "PLAYING" {
-                                    if let Some(player) = game.players.get_mut(&name) {
-                                        player.last_choice = None;
+                                if game.phase == "PLAYING" || game.phase == "VOTING" {
+                                    if let Some(p) = game.players.get_mut(&name) {
+                                        p.last_choice = None;
+                                        p.last_slider = None;
+                                        if game.phase == "PLAYING" && game.mode == "EMOJI" {
+                                            p.last_story = None;
+                                            game.emoji_submissions.retain(|s| s.author != name);
+                                        }
                                     }
                                 }
                             }
                             ClientMsg::NextQuestion => {
-                                let max_len = if game.mode == "CHARADES" {
-                                    state.charades.len()
-                                } else {
-                                    state.questions.len()
-                                };
+                                let max_len = mode_len(&state, &game.mode);
                                 if game.phase == "LOBBY" {
                                     if max_len > 0 {
                                         load_round(&mut game, &state, 0);
@@ -586,7 +998,12 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                                 }
                             }
                             ClientMsg::ForceReveal => {
-                                if game.phase == "PLAYING" {
+                                if game.phase == "PLAYING" && game.mode == "EMOJI" && !game.emoji_submissions.is_empty() {
+                                    for p in game.players.values_mut() {
+                                        p.last_choice = None;
+                                    }
+                                    game.phase = "VOTING".into();
+                                } else if game.phase == "PLAYING" || game.phase == "VOTING" {
                                     score_round(&mut game);
                                 }
                             }
@@ -596,16 +1013,19 @@ async fn handle_socket(mut socket: WebSocket, state: Arc<AppState>) {
                             ClientMsg::ResetGame => {
                                 game.phase = "LOBBY".into();
                                 game.question_index = 0;
-                                game.current_question = None;
-                                game.current_charade = None;
-                                game.actor_name = None;
+                                game.active_player = None;
+                                game.emoji_submissions.clear();
                                 for p in game.players.values_mut() {
                                     p.score = 0;
                                     p.streak = 0;
                                     p.last_choice = None;
+                                    p.last_slider = None;
+                                    p.last_story = None;
                                     p.last_correct = None;
+                                    p.last_points_earned = 0;
                                 }
                             }
+                            ClientMsg::DrawStroke { .. } | ClientMsg::ClearCanvas => {}
                         }
                         serde_json::to_string(&*game).unwrap()
                     };
