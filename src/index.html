@@ -1,0 +1,784 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Wanjira Family Party!</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --muted: #94a3b8;
+      --c0: #ef4444;
+      --c1: #3b82f6;
+      --c2: #f59e0b;
+      --c3: #10b981;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; font-family: system-ui, -apple-system, sans-serif; }
+    body {
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100dvh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 1rem;
+    }
+    .container { width: 100%; max-width: 960px; text-align: center; }
+    .hidden { display: none !important; }
+
+    h1 { font-size: clamp(1.8rem, 4vw, 3rem); margin-bottom: 0.4rem; }
+    p.sub { color: var(--muted); font-size: 1.05rem; margin-bottom: 1.5rem; }
+
+    .mode-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 1rem; }
+    .card-btn {
+      background: var(--card);
+      border: 2px solid #334155;
+      color: var(--text);
+      padding: 2rem 1.5rem;
+      border-radius: 1rem;
+      font-size: 1.3rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .card-btn:hover, .card-btn:active { border-color: #38bdf8; transform: scale(0.98); }
+    .card-btn span { display: block; font-size: 0.9rem; font-weight: 400; color: var(--muted); margin-top: 0.5rem; }
+
+    input[type="text"] {
+      width: 100%;
+      max-width: 340px;
+      padding: 1rem;
+      font-size: 1.25rem;
+      border-radius: 0.75rem;
+      border: 2px solid #334155;
+      background: var(--card);
+      color: var(--text);
+      text-align: center;
+      margin-bottom: 1rem;
+    }
+    .quick-names { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.65rem; margin-bottom: 1.5rem; }
+    .chip-btn {
+      background: #334155;
+      color: #f8fafc;
+      border: 2px solid #475569;
+      padding: 0.75rem 1.25rem;
+      border-radius: 999px;
+      font-size: 1.05rem;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .chip-btn.shared { background: #1e3a8a; border-color: #38bdf8; color: #e0f2fe; }
+    .btn-primary {
+      background: #38bdf8;
+      color: #0f172a;
+      border: none;
+      padding: 0.85rem 1.6rem;
+      font-size: 1.1rem;
+      font-weight: 800;
+      border-radius: 0.75rem;
+      cursor: pointer;
+    }
+    .btn-secondary {
+      background: #334155;
+      color: #f8fafc;
+      border: 1px solid #475569;
+      padding: 0.65rem 1.1rem;
+      font-size: 0.95rem;
+      font-weight: 700;
+      border-radius: 0.75rem;
+      cursor: pointer;
+    }
+    .btn-mode-active { background: #0284c7; border-color: #38bdf8; color: #fff; }
+    .btn-primary:active, .btn-secondary:active, .chip-btn:active { transform: scale(0.96); }
+
+    .host-topbar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.75rem;
+      background: var(--card);
+      padding: 0.75rem 1.25rem;
+      border-radius: 1rem;
+      margin-bottom: 1.25rem;
+      border: 1px solid #334155;
+    }
+    .badge-cat {
+      background: #0284c7;
+      color: #fff;
+      padding: 0.35rem 0.9rem;
+      border-radius: 999px;
+      font-weight: 800;
+      font-size: 0.95rem;
+    }
+    .nav-controls {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      gap: 0.65rem;
+      margin-top: 1.5rem;
+    }
+
+    .player-list { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.75rem; margin: 1rem 0 1.25rem; }
+    .player-pill {
+      background: var(--card);
+      padding: 0.7rem 1.2rem;
+      border-radius: 999px;
+      font-size: 1.1rem;
+      font-weight: 700;
+      border: 2px solid #334155;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+    }
+    .player-pill.ready { border-color: #22c55e; background: #14532d; }
+    .player-pill.actor { border-color: #f59e0b; background: #78350f; }
+    .score-badge { background: #0f172a; padding: 0.2rem 0.6rem; border-radius: 999px; font-size: 0.9rem; color: #38bdf8; }
+
+    .question-box {
+      background: var(--card);
+      padding: 1.75rem;
+      border-radius: 1.25rem;
+      font-size: clamp(1.35rem, 3vw, 2.1rem);
+      font-weight: 800;
+      margin-bottom: 1.25rem;
+      line-height: 1.3;
+    }
+    .fun-fact {
+      background: #172554;
+      border: 2px solid #3b82f6;
+      color: #dbeafe;
+      padding: 1rem 1.25rem;
+      border-radius: 1rem;
+      margin-top: 1.25rem;
+      font-size: 1.1rem;
+      font-weight: 600;
+    }
+    .options-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 1rem; }
+    .opt-card {
+      padding: 1.35rem 1rem;
+      border-radius: 1rem;
+      font-size: clamp(1.1rem, 2.5vw, 1.5rem);
+      font-weight: 800;
+      color: #fff;
+      min-height: 85px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      text-shadow: 0 1px 3px rgba(0,0,0,0.35);
+      transition: all 0.2s;
+    }
+    .opt-0 { background: var(--c0); }
+    .opt-1 { background: var(--c1); }
+    .opt-2 { background: var(--c2); color: #0f172a; text-shadow: none; }
+    .opt-3 { background: var(--c3); }
+    .dimmed { opacity: 0.22; transform: scale(0.96); }
+    .winner-ring { outline: 5px solid #fff; transform: scale(1.03); }
+
+    .podium-list { display: flex; flex-direction: column; gap: 0.85rem; max-width: 540px; margin: 1.5rem auto; }
+    .podium-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      background: var(--card);
+      padding: 1.1rem 1.5rem;
+      border-radius: 1rem;
+      font-size: 1.3rem;
+      font-weight: 800;
+      border: 2px solid #334155;
+    }
+    .podium-row.first { border-color: #facc15; background: #422006; font-size: 1.5rem; }
+
+    /* Controller / Pass-and-Play View */
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: center;
+      align-items: center;
+      gap: 0.65rem;
+      background: var(--card);
+      padding: 0.8rem 1rem;
+      border-radius: 0.85rem;
+      margin-bottom: 1rem;
+      font-weight: 800;
+    }
+    .status-chip {
+      background: #0f172a;
+      padding: 0.4rem 0.9rem;
+      border-radius: 999px;
+      border: 1px solid #334155;
+    }
+    .turn-banner {
+      background: linear-gradient(135deg, #2563eb, #0284c7);
+      color: #fff;
+      padding: 1rem;
+      border-radius: 1rem;
+      font-size: 1.4rem;
+      font-weight: 900;
+      margin-bottom: 0.75rem;
+    }
+    .secret-actor-card {
+      background: linear-gradient(145deg, #78350f, #451a03);
+      border: 3px solid #f59e0b;
+      padding: 1.75rem 1.25rem;
+      border-radius: 1.25rem;
+      margin-bottom: 1rem;
+    }
+    .secret-actor-card h2 { font-size: 2rem; color: #fde68a; margin: 0.5rem 0; }
+    .pad-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 0.9rem; height: 48dvh; }
+    .pad-btn {
+      border: none;
+      border-radius: 1.25rem;
+      font-size: 1.25rem;
+      font-weight: 900;
+      color: #fff;
+      cursor: pointer;
+      padding: 0.75rem;
+      line-height: 1.25;
+    }
+    .pad-btn.opt-2 { color: #0f172a; }
+    .pad-btn:active { transform: scale(0.95); }
+    .feedback-card {
+      background: var(--card);
+      padding: 1.75rem 1.25rem;
+      border-radius: 1.25rem;
+      border: 2px solid #334155;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+    .result-row {
+      background: #0f172a;
+      padding: 1rem 1.25rem;
+      border-radius: 0.9rem;
+      display: flex;
+      flex-wrap: wrap;
+      justify-content: space-between;
+      align-items: center;
+      gap: 0.5rem;
+      text-align: left;
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <!-- 1. MODE SELECTOR -->
+    <div id="view-select">
+      <h1>🎉 Wanjira Family Party</h1>
+      <p class="sub">Bible Heroes, Kenyan History &amp; Family Charades</p>
+      <div class="mode-grid">
+        <button class="card-btn" onclick="startHost()">
+          📺 TV / Host Screen
+          <span>Open this on Google TV for the whole family</span>
+        </button>
+        <button class="card-btn" onclick="showJoin()">
+          🎮 Player Controller
+          <span>Join solo or share one device (Pass &amp; Play)</span>
+        </button>
+      </div>
+    </div>
+
+    <!-- 2. PLAYER JOIN SCREEN -->
+    <div id="view-join" class="hidden">
+      <h1>Who's Using This Device?</h1>
+      <p class="sub">Tap a single player or share this device between two players</p>
+      <div class="quick-names">
+        <button class="chip-btn" onclick="joinPlayers(['Dad'])">👨 Dad</button>
+        <button class="chip-btn" onclick="joinPlayers(['Mom'])">👩 Mom</button>
+        <button class="chip-btn shared" onclick="joinPlayers(['Joshua', 'Anna'])">👦👧 Share: Joshua &amp; Anna</button>
+      </div>
+      <div>
+        <input id="player-name" type="text" placeholder="Or type custom name..." maxlength="16" autocomplete="off" />
+      </div>
+      <button class="btn-primary" onclick="joinCustom()">Join Lobby ▶</button>
+    </div>
+
+    <!-- 3. HOST TV VIEW -->
+    <div id="view-host" class="hidden">
+      <div class="host-topbar">
+        <div>📱 Join at: <strong id="host-url" style="color:#38bdf8;"></strong></div>
+        <div style="display:flex; flex-wrap:wrap; align-items:center; gap:0.5rem;">
+          <button id="btn-mode-quiz" class="btn-secondary" onclick="sendAction('SetMode', { mode: 'QUIZ' })">🧠 Quiz</button>
+          <button id="btn-mode-charades" class="btn-secondary" onclick="sendAction('SetMode', { mode: 'CHARADES' })">🎭 Charades</button>
+          <span id="host-progress" style="color:#94a3b8; font-weight:700; margin:0 0.35rem;">Lobby</span>
+          <button class="btn-secondary" data-sound-btn onclick="toggleSound()">🔊 Sound</button>
+        </div>
+      </div>
+
+      <!-- Host Lobby -->
+      <div id="host-lobby">
+        <h1 id="lobby-title">Waiting for the Family...</h1>
+        <p class="sub" id="lobby-sub">Pick Quiz or Charades above, then press Start!</p>
+        <div id="host-lobby-players" class="player-list"></div>
+        <button class="btn-primary" onclick="sendAction('NextQuestion')">Start Game ▶</button>
+      </div>
+
+      <!-- Host Active Question / Charade / Reveal -->
+      <div id="host-stage" class="hidden">
+        <div id="host-players-bar" class="player-list" style="margin-top:0;"></div>
+        <div style="margin-bottom:0.75rem;"><span id="host-cat" class="badge-cat"></span></div>
+        <div id="host-prompt" class="question-box"></div>
+        <div id="host-options" class="options-grid"></div>
+        <div id="host-fact" class="fun-fact hidden"></div>
+
+        <div class="nav-controls">
+          <button class="btn-secondary" onclick="sendAction('PrevQuestion')">⬅ Prev</button>
+          <button id="btn-reveal" class="btn-secondary" onclick="sendAction('ForceReveal')">👀 Reveal Answer</button>
+          <button class="btn-secondary" onclick="sendAction('ShowScoreboard')">🏆 Scoreboard</button>
+          <button class="btn-primary" onclick="sendAction('NextQuestion')">Next ➔</button>
+        </div>
+      </div>
+
+      <!-- Host Scoreboard Podium -->
+      <div id="host-scoreboard" class="hidden">
+        <h1>🏆 Family Leaderboard</h1>
+        <div id="podium-container" class="podium-list"></div>
+        <div class="nav-controls">
+          <button class="btn-secondary" onclick="sendAction('PrevQuestion')">⬅ Back to Round</button>
+          <button class="btn-primary" onclick="sendAction('ResetGame')">🔄 Play Again (Reset Scores)</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 4. CONTROLLER VIEW -->
+    <div id="view-phone" class="hidden">
+      <div id="phone-status-bar" class="status-bar"></div>
+      <div id="phone-actor-box" class="secret-actor-card hidden"></div>
+      <div id="phone-feedback" class="feedback-card"></div>
+
+      <div id="phone-pad-wrap" class="hidden">
+        <div id="phone-turn-banner" class="turn-banner"></div>
+        <div id="phone-pad" class="pad-grid">
+          <button class="pad-btn opt-0" onclick="submitActiveAnswer(0)">▲</button>
+          <button class="pad-btn opt-1" onclick="submitActiveAnswer(1)">◆</button>
+          <button class="pad-btn opt-2" onclick="submitActiveAnswer(2)">●</button>
+          <button class="pad-btn opt-3" onclick="submitActiveAnswer(3)">■</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // =========================================================================
+    // ZERO-DEPENDENCY WEB AUDIO SYNTHESIZER
+    // =========================================================================
+    const SoundFX = (() => {
+      let ctx = null;
+      let muted = false;
+
+      function unlock() {
+        if (!ctx) {
+          const AudioCtx = window.AudioContext || window.webkitAudioContext;
+          if (AudioCtx) ctx = new AudioCtx();
+        }
+        if (ctx && ctx.state === "suspended") ctx.resume();
+      }
+
+      function tone(freq, delay, duration, type = "sine", gainVal = 0.16) {
+        if (muted) return;
+        unlock();
+        if (!ctx) return;
+        const now = ctx.currentTime + delay;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        gain.gain.setValueAtTime(0.0001, now);
+        gain.gain.linearRampToValueAtTime(gainVal, now + 0.015);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+        osc.start(now);
+        osc.stop(now + duration + 0.02);
+      }
+
+      return {
+        unlock,
+        isMuted: () => muted,
+        toggle() {
+          muted = !muted;
+          if (!muted) { unlock(); tone(587.33, 0, 0.12, "triangle", 0.15); }
+          document.querySelectorAll("[data-sound-btn]").forEach(btn => {
+            btn.textContent = muted ? "🔇 Muted" : "🔊 Sound";
+          });
+        },
+        tap() { tone(440, 0, 0.08, "triangle", 0.14); tone(660, 0.05, 0.1, "sine", 0.12); },
+        playerJoin() { tone(523.25, 0, 0.12, "sine", 0.15); tone(659.25, 0.08, 0.16, "sine", 0.15); },
+        newQuestion() {
+          tone(392.00, 0.00, 0.12, "triangle", 0.14);
+          tone(493.88, 0.08, 0.12, "triangle", 0.14);
+          tone(587.33, 0.16, 0.14, "triangle", 0.14);
+          tone(783.99, 0.24, 0.26, "sine", 0.18);
+        },
+        turnSwitch() { tone(587.33, 0.00, 0.14, "sine", 0.18); tone(880.00, 0.12, 0.28, "sine", 0.20); },
+        correct() {
+          tone(523.25, 0.00, 0.15, "triangle", 0.18);
+          tone(659.25, 0.09, 0.15, "triangle", 0.18);
+          tone(783.99, 0.18, 0.20, "triangle", 0.18);
+          tone(1046.5, 0.28, 0.42, "sine", 0.22);
+        },
+        tryAgain() { tone(392.00, 0.00, 0.18, "triangle", 0.14); tone(329.63, 0.16, 0.30, "triangle", 0.14); },
+        fanfare() {
+          [[523.25, 0, 0.14], [523.25, 0.16, 0.14], [523.25, 0.32, 0.14], [659.25, 0.48, 0.32],
+           [587.33, 0.82, 0.22], [659.25, 1.06, 0.22], [783.99, 1.30, 0.65]]
+            .forEach(([f, d, dur]) => tone(f, d, dur, "triangle", 0.2));
+        }
+      };
+    })();
+
+    // =========================================================================
+    // GAME STATE & WEBSOCKET CLIENT
+    // =========================================================================
+    let ws;
+    let role = null;
+    let localPlayers = [];
+    let activeTurnPlayer = null;
+    let latestState = null;
+
+    let prevPhase = null;
+    let prevQuestionIdx = null;
+    let prevTurnPlayer = null;
+    let prevLockedCount = 0;
+    let prevPlayerCount = 0;
+
+    function toggleSound() { SoundFX.toggle(); }
+
+    function connectWS(onOpen) {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      ws.onopen = () => { if (onOpen) onOpen(); };
+      ws.onmessage = (event) => {
+        latestState = JSON.parse(event.data);
+        render();
+      };
+      ws.onclose = () => setTimeout(() => connectWS(onOpen), 1500);
+    }
+
+    function showOnly(id) {
+      ["view-select", "view-join", "view-host", "view-phone"].forEach(v => {
+        document.getElementById(v).classList.toggle("hidden", v !== id);
+      });
+    }
+
+    function startHost() {
+      SoundFX.unlock();
+      SoundFX.tap();
+      role = "HOST";
+      document.getElementById("host-url").textContent = location.origin;
+      showOnly("view-host");
+      connectWS();
+    }
+
+    function showJoin() {
+      SoundFX.unlock();
+      SoundFX.tap();
+      showOnly("view-join");
+      document.getElementById("player-name").focus();
+    }
+
+    function joinCustom() {
+      const input = document.getElementById("player-name").value.trim();
+      if (!input) return;
+      joinPlayers([input]);
+    }
+
+    function joinPlayers(names) {
+      SoundFX.unlock();
+      SoundFX.playerJoin();
+      localPlayers = names;
+      role = "PHONE";
+      showOnly("view-phone");
+      connectWS(() => localPlayers.forEach(name => sendAction("Join", { name })));
+    }
+
+    function sendAction(type, extra = {}) {
+      SoundFX.unlock();
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify({ type, ...extra }));
+      }
+    }
+
+    function submitActiveAnswer(choice) {
+      if (!activeTurnPlayer) return;
+      SoundFX.tap();
+      sendAction("SubmitAnswer", { name: activeTurnPlayer, choice });
+    }
+
+    function clearPlayerAnswer(name) {
+      SoundFX.tap();
+      sendAction("ClearAnswer", { name });
+    }
+
+    document.addEventListener("keydown", (e) => {
+      if (role !== "HOST" || !latestState) return;
+      if (e.key === "ArrowRight" || e.key === "Enter") {
+        if (latestState.phase === "PLAYING") sendAction("ForceReveal");
+        else sendAction("NextQuestion");
+      } else if (e.key === "ArrowLeft") {
+        sendAction("PrevQuestion");
+      }
+    });
+
+    function triggerTransitionSounds(allPlayers) {
+      const phase = latestState.phase;
+      const qIdx = latestState.question_index;
+      const lockedCount = allPlayers.filter(p => p.last_choice !== null && p.last_choice !== undefined).length;
+
+      if (allPlayers.length > prevPlayerCount && prevPlayerCount > 0) SoundFX.playerJoin();
+
+      if (role === "HOST") {
+        if (phase === "PLAYING" && (prevPhase !== "PLAYING" || prevQuestionIdx !== qIdx)) {
+          SoundFX.newQuestion();
+        } else if (phase === "PLAYING" && lockedCount > prevLockedCount) {
+          SoundFX.tap();
+        } else if (phase === "REVEAL" && prevPhase !== "REVEAL") {
+          allPlayers.some(p => p.last_correct) ? SoundFX.correct() : SoundFX.tryAgain();
+        } else if (phase === "SCOREBOARD" && prevPhase !== "SCOREBOARD") {
+          SoundFX.fanfare();
+        }
+      }
+
+      if (role === "PHONE") {
+        if (phase === "REVEAL" && prevPhase !== "REVEAL") {
+          localPlayers.some(name => latestState.players[name]?.last_correct) ? SoundFX.correct() : SoundFX.tryAgain();
+        } else if (phase === "SCOREBOARD" && prevPhase !== "SCOREBOARD") {
+          SoundFX.fanfare();
+        }
+      }
+
+      prevPhase = phase;
+      prevQuestionIdx = qIdx;
+      prevLockedCount = lockedCount;
+      prevPlayerCount = allPlayers.length;
+    }
+
+    function render() {
+      if (!latestState) return;
+      const allPlayers = Object.values(latestState.players || {}).sort((a, b) => b.score - a.score);
+      const isCharades = latestState.mode === "CHARADES";
+      const shapes = ["▲", "◆", "●", "■"];
+
+      triggerTransitionSounds(allPlayers);
+
+      // =======================================================================
+      // HOST TV RENDER
+      // =======================================================================
+      if (role === "HOST") {
+        const phase = latestState.phase;
+        document.getElementById("btn-mode-quiz").classList.toggle("btn-mode-active", !isCharades);
+        document.getElementById("btn-mode-charades").classList.toggle("btn-mode-active", isCharades);
+
+        document.getElementById("host-lobby").classList.toggle("hidden", phase !== "LOBBY");
+        document.getElementById("host-stage").classList.toggle("hidden", !(phase === "PLAYING" || phase === "REVEAL"));
+        document.getElementById("host-scoreboard").classList.toggle("hidden", phase !== "SCOREBOARD");
+
+        document.getElementById("host-progress").textContent =
+          phase === "LOBBY" ? "Lobby" :
+          phase === "SCOREBOARD" ? "Final Standings" :
+          `${isCharades ? "Act" : "Question"} ${latestState.question_index + 1} of ${latestState.total_questions}`;
+
+        const renderPills = (elId, showStatus) => {
+          const el = document.getElementById(elId);
+          el.innerHTML = allPlayers.length
+            ? allPlayers.map(p => {
+                const isActor = isCharades && latestState.actor_name === p.name;
+                const locked = p.last_choice !== null && p.last_choice !== undefined;
+                const streak = p.streak >= 2 ? ` 🔥${p.streak}` : "";
+                const icon = isActor ? "🎭" : (showStatus && locked ? "✅" : "👤");
+                const cls = isActor ? "actor" : (showStatus && locked ? "ready" : "");
+                return `<div class="player-pill ${cls}">
+                  <span>${icon} ${escapeHtml(p.name)}${isActor ? " (Acting!)" : ""}${streak}</span>
+                  <span class="score-badge">${p.score}</span>
+                </div>`;
+              }).join("")
+            : `<p class="sub">No players joined yet — open the URL on your devices!</p>`;
+        };
+
+        if (phase === "LOBBY") {
+          document.getElementById("lobby-title").textContent = isCharades
+            ? "🎭 Family Charades Lobby"
+            : "🧠 Wanjira Family Quiz Lobby";
+          renderPills("host-lobby-players", false);
+        } else if (phase === "PLAYING" || phase === "REVEAL") {
+          renderPills("host-players-bar", phase === "PLAYING");
+          const isReveal = phase === "REVEAL";
+          document.getElementById("btn-reveal").classList.toggle("hidden", isReveal);
+
+          if (isCharades && latestState.current_charade) {
+            const c = latestState.current_charade;
+            const actor = latestState.actor_name || "Someone";
+            document.getElementById("host-cat").textContent = c.category;
+            document.getElementById("host-prompt").textContent = isReveal
+              ? `🎉 ${actor} was acting out: ${c.secret_title}!`
+              : `🎭 ${actor} is acting! Watch closely and guess on your device!`;
+
+            const factEl = document.getElementById("host-fact");
+            factEl.textContent = `🌟 Great acting, ${actor}! (+50 pts per correct guesser)`;
+            factEl.classList.toggle("hidden", !isReveal);
+
+            document.getElementById("host-options").innerHTML = c.options.map((opt, idx) => {
+              let extra = isReveal ? (idx === c.correct_index ? "winner-ring" : "dimmed") : "";
+              return `<div class="opt-card opt-${idx} ${extra}">${shapes[idx]} &nbsp; ${escapeHtml(opt)}</div>`;
+            }).join("");
+          } else if (latestState.current_question) {
+            const q = latestState.current_question;
+            document.getElementById("host-cat").textContent = q.category;
+            document.getElementById("host-prompt").textContent = q.prompt;
+
+            const factEl = document.getElementById("host-fact");
+            factEl.textContent = `💡 Fun Fact: ${q.fun_fact}`;
+            factEl.classList.toggle("hidden", !isReveal);
+
+            document.getElementById("host-options").innerHTML = q.options.map((opt, idx) => {
+              let extra = isReveal ? (idx === q.correct_index ? "winner-ring" : "dimmed") : "";
+              return `<div class="opt-card opt-${idx} ${extra}">${shapes[idx]} &nbsp; ${escapeHtml(opt)}</div>`;
+            }).join("");
+          }
+        } else if (phase === "SCOREBOARD") {
+          const medals = ["🥇", "🥈", "🥉", "🏅"];
+          document.getElementById("podium-container").innerHTML = allPlayers.map((p, idx) => `
+            <div class="podium-row ${idx === 0 ? "first" : ""}">
+              <span>${medals[idx] || "⭐"} ${escapeHtml(p.name)}</span>
+              <span style="color:#38bdf8;">${p.score} pts</span>
+            </div>
+          `).join("");
+        }
+      }
+
+      // =======================================================================
+      // CONTROLLER / PASS-AND-PLAY RENDER
+      // =======================================================================
+      if (role === "PHONE") {
+        const soundLabel = SoundFX.isMuted() ? "🔇 Muted" : "🔊 Sound";
+        document.getElementById("phone-status-bar").innerHTML = localPlayers.map(name => {
+          const p = latestState.players[name];
+          const rank = allPlayers.findIndex(x => x.name === name) + 1;
+          const pts = p ? p.score : 0;
+          return `<div class="status-chip">${escapeHtml(name)}: <span style="color:#38bdf8;">${pts} pts</span> ${rank > 0 ? `(#${rank})` : ""}</div>`;
+        }).join("") + `<button class="btn-secondary" data-sound-btn onclick="toggleSound()">${soundLabel}</button>`;
+
+        const actorBox = document.getElementById("phone-actor-box");
+        const padWrap = document.getElementById("phone-pad-wrap");
+        const feedback = document.getElementById("phone-feedback");
+
+        const actorOnThisDevice = isCharades && localPlayers.includes(latestState.actor_name);
+        const activeOptions = isCharades
+          ? latestState.current_charade?.options
+          : latestState.current_question?.options;
+
+        // Show secret acting prompt if one of this device's players is the Actor!
+        if (latestState.phase === "PLAYING" && actorOnThisDevice && latestState.current_charade) {
+          const c = latestState.current_charade;
+          const otherPlayer = localPlayers.find(n => n !== latestState.actor_name);
+          actorBox.classList.remove("hidden");
+          actorBox.innerHTML = `
+            <div style="font-weight:800; color:#fbbf24;">🎭 YOUR TURN TO ACT, ${escapeHtml(latestState.actor_name.toUpperCase())}!</div>
+            <h2>${escapeHtml(c.secret_title)}</h2>
+            <p style="color:#fef3c7; font-size:1.05rem;">💡 ${escapeHtml(c.acting_tip)}</p>
+            ${otherPlayer ? `<p style="color:#38bdf8; font-weight:800; margin-top:0.75rem;">👀 ${escapeHtml(otherPlayer)}: Close your eyes while ${escapeHtml(latestState.actor_name)} reads this!</p>` : ""}
+          `;
+        } else {
+          actorBox.classList.add("hidden");
+        }
+
+        // Find the next player on this device who needs to guess/answer (skipping the Actor)
+        const nextPlayer = localPlayers.find(name => {
+          if (isCharades && latestState.actor_name === name) return false;
+          const p = latestState.players[name];
+          return p && (p.last_choice === null || p.last_choice === undefined);
+        });
+
+        if (latestState.phase === "PLAYING" && nextPlayer && prevTurnPlayer && prevTurnPlayer !== nextPlayer) {
+          SoundFX.turnSwitch();
+        }
+        prevTurnPlayer = latestState.phase === "PLAYING" ? nextPlayer : null;
+
+        if (latestState.phase === "PLAYING" && nextPlayer) {
+          activeTurnPlayer = nextPlayer;
+          feedback.classList.add("hidden");
+          padWrap.classList.remove("hidden");
+
+          const icon = nextPlayer === "Joshua" ? "👦" : nextPlayer === "Anna" ? "👧" : "👉";
+          document.getElementById("phone-turn-banner").textContent = isCharades
+            ? `${icon} ${nextPlayer}: What is ${latestState.actor_name} acting?`
+            : `${icon} ${nextPlayer}'s Turn! Tap your answer:`;
+
+          if (activeOptions) {
+            const btns = document.getElementById("phone-pad").querySelectorAll("button");
+            activeOptions.forEach((opt, i) => {
+              if (btns[i]) btns[i].textContent = `${shapes[i]} ${opt}`;
+            });
+          }
+        } else {
+          activeTurnPlayer = null;
+          padWrap.classList.add("hidden");
+
+          // If this device only has the Actor, no extra feedback box is needed during PLAYING
+          if (latestState.phase === "PLAYING" && actorOnThisDevice && localPlayers.length === 1) {
+            feedback.classList.add("hidden");
+            return;
+          }
+
+          feedback.classList.remove("hidden");
+
+          if (latestState.phase === "LOBBY") {
+            const namesText = localPlayers.join(" & ");
+            feedback.innerHTML = `
+              <h2>Welcome, ${escapeHtml(namesText)}! 🎉</h2>
+              <p class="sub" style="margin:0;">Look at the Google TV — waiting for Dad to start!</p>
+            `;
+          } else if (latestState.phase === "PLAYING") {
+            const guessersHere = localPlayers.filter(n => !(isCharades && latestState.actor_name === n));
+            feedback.innerHTML = `
+              <h2>Locked In! 🔒</h2>
+              ${guessersHere.map(name => {
+                const p = latestState.players[name];
+                const choiceIdx = p?.last_choice;
+                const optText = activeOptions?.[choiceIdx] || "";
+                return `<div class="result-row">
+                  <div><strong>${escapeHtml(name)}</strong>: ${shapes[choiceIdx]} ${escapeHtml(optText)}</div>
+                  <button class="btn-secondary" onclick="clearPlayerAnswer('${escapeHtml(name)}')">↩ Change</button>
+                </div>`;
+              }).join("")}
+              <p class="sub" style="margin:0;">Waiting for everyone else...</p>
+            `;
+          } else if (latestState.phase === "REVEAL") {
+            feedback.innerHTML = localPlayers.map(name => {
+              const p = latestState.players[name];
+              if (!p) return "";
+              const wasActor = isCharades && latestState.actor_name === name;
+              let msg = "";
+              if (wasActor) {
+                msg = p.last_correct ? "🎭 Great acting! Bonus points earned!" : "🎭 Fun acting! Nobody guessed it this time!";
+              } else {
+                msg = p.last_correct
+                  ? (p.streak >= 2 ? `🎉 +125 pts (🔥 ${p.streak} Streak!)` : "🎉 +100 pts! Awesome!")
+                  : "😅 Nice try!";
+              }
+              return `<div class="result-row">
+                <div><strong>${escapeHtml(name)}</strong><br><span style="color:#94a3b8; font-size:0.95rem;">${msg}</span></div>
+                <div style="color:#38bdf8; font-weight:900; font-size:1.2rem;">${p.score} pts</div>
+              </div>`;
+            }).join("") + `<p class="sub" style="margin:0;">Look at the TV for the next round!</p>`;
+          } else if (latestState.phase === "SCOREBOARD") {
+            feedback.innerHTML = `<h2>🏆 Final Results</h2>` + localPlayers.map(name => {
+              const p = latestState.players[name];
+              const rank = allPlayers.findIndex(x => x.name === name) + 1;
+              return `<div class="result-row">
+                <div><strong>${escapeHtml(name)}</strong> — Finished #${rank}</div>
+                <div style="color:#38bdf8; font-weight:900; font-size:1.25rem;">${p ? p.score : 0} pts</div>
+              </div>`;
+            }).join("");
+          }
+        }
+      }
+    }
+
+    function escapeHtml(str) {
+      return str.replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+  </script>
+</body>
+</html>
