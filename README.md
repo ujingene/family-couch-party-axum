@@ -97,7 +97,7 @@ update-desktop-database ~/.local/share/applications
 
 1. On each phone, tablet, or shared laptop, scan the terminal QR code or open `http://<your-lan-ip>:3030`.
 2. Tap **🎮 Player Controller**.
-3. Select a quick-join player button (e.g., **👨 Dad**, **👩 Mom (Maggie)**), enter a custom name, or tap **👦👧 Share: Joshua & Anna** to register two players on a single shared device.
+3. Select a quick-join player button (e.g., **👨 Dad**, **👩 Mom**), enter a custom name, or tap **👦👧 Share: Joshua & Anna** to register two players on a single shared device.
 
 ### Step 2: Choose a Game Mode & Start
 
